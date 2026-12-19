@@ -1,0 +1,1833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PUBG Real-Life AR — 1v1 POV</title>
+
+    <!-- Classic MediaPipe Pose CDN Scripts (Synchronous Global Approach) -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+
+    <style>
+        /* =========================================================
+           BASE RESET & FULLSCREEN VIEWPORT
+        ========================================================= */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background: #05070a;
+            color: #ffffff;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+            touch-action: none;
+        }
+
+        /* =========================================================
+           LAYER 1 & 2: CAMERA STAGE (ZOOMABLE FOR ADS)
+        ========================================================= */
+        #camera-stage {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            z-index: 1;
+            background: #05070a;
+        }
+
+        .input_video {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(1);
+            transform-origin: center center;
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .input_video.vr-hidden {
+            opacity: 0;
+        }
+
+        .output_canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            display: block;
+            touch-action: none;
+        }
+
+        /* =========================================================
+           LAYER 10: REAL-LIFE POV AR HUD OVERLAY
+        ========================================================= */
+        #hud-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            padding: 14px 16px;
+        }
+
+        /* TOP-LEFT: Pause, Timer, Kills, Lock Status */
+        .hud-top-left {
+            position: absolute;
+            top: 14px;
+            left: 16px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .pause-btn {
+            pointer-events: auto;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.78);
+            background: rgba(0, 0, 0, 0.35);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            cursor: pointer;
+            transition: transform 0.12s ease, background 0.15s ease;
+        }
+
+        .pause-btn:active {
+            transform: scale(0.92);
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .pause-bar {
+            width: 3px;
+            height: 13px;
+            background: #ffffff;
+            border-radius: 1px;
+        }
+
+        .match-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+        }
+
+        #match-timer {
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .kills-pill {
+            padding: 4px 9px;
+            border-radius: 999px;
+            background: rgba(0, 0, 0, 0.42);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+        }
+
+        .kills-pill span {
+            color: #f5a623;
+        }
+
+        .lock-pill {
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(0, 0, 0, 0.45);
+            border: 1px solid rgba(255, 255, 255, 0.32);
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 1.4px;
+            color: #e5e7eb;
+            transition: all 0.15s ease;
+        }
+
+        .lock-pill.locked {
+            background: rgba(255, 59, 48, 0.28);
+            border-color: #ff3b30;
+            color: #ff6b63;
+            box-shadow: 0 0 14px rgba(255, 59, 48, 0.45);
+        }
+
+        /* TOP-RIGHT: Tactical Utility Pills */
+        .hud-top-right {
+            position: absolute;
+            top: 14px;
+            right: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+            flex-wrap: wrap;
+            max-width: 55vw;
+        }
+
+        .util-btn {
+            pointer-events: auto;
+            cursor: pointer;
+            padding: 6px 10px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.32);
+            background: rgba(0, 0, 0, 0.42);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            color: #f3f4f6;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.9px;
+            text-transform: uppercase;
+            transition: all 0.14s ease;
+        }
+
+        .util-btn:active {
+            transform: scale(0.94);
+        }
+
+        .util-btn.active {
+            background: rgba(245, 166, 35, 0.88);
+            border-color: #fde68a;
+            color: #090b0f;
+        }
+
+        /* LEFT EDGE: Vertical White 500 HP Bar */
+        .hp-rail {
+            position: absolute;
+            left: 18px;
+            top: 50%;
+            transform: translateY(-56%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+        }
+
+        .hp-label {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            color: #ffffff;
+        }
+
+        .hp-track {
+            width: 5px;
+            height: min(38vh, 210px);
+            background: rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.55);
+        }
+
+        .hp-fill {
+            width: 100%;
+            height: 100%;
+            background: #ffffff;
+            border-radius: 999px;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
+            transition: height 0.2s ease;
+        }
+
+        /* RIGHT EDGE: Vertical Segmented 17/17 Ammo Pips + Reload Mag */
+        .ammo-rail {
+            position: absolute;
+            right: 18px;
+            top: 50%;
+            transform: translateY(-56%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+        }
+
+        .ammo-text {
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            font-variant-numeric: tabular-nums;
+            color: #ffffff;
+        }
+
+        .ammo-text span {
+            opacity: 0.65;
+            font-size: 10px;
+        }
+
+        .ammo-pips {
+            display: flex;
+            flex-direction: column-reverse;
+            gap: 3px;
+            padding: 3px;
+        }
+
+        .ammo-pip {
+            width: 14px;
+            height: 5px;
+            border-radius: 1.5px;
+            background: rgba(255, 255, 255, 0.95);
+            box-shadow: 0 0 5px rgba(255, 255, 255, 0.35);
+            transition: opacity 0.1s ease, background 0.15s ease, transform 0.12s ease;
+        }
+
+        .ammo-pip.spent {
+            opacity: 0.16;
+            background: #ffffff;
+            box-shadow: none;
+            transform: scaleX(0.85);
+        }
+
+        .ammo-pip.low {
+            background: #ff453a;
+            box-shadow: 0 0 6px rgba(255, 69, 58, 0.7);
+        }
+
+        .reload-mag-btn {
+            pointer-events: auto;
+            cursor: pointer;
+            margin-top: 4px;
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            border: 1.5px solid rgba(255, 255, 255, 0.45);
+            background: rgba(0, 0, 0, 0.42);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            transition: transform 0.14s ease, border-color 0.15s ease;
+        }
+
+        .reload-mag-btn:active {
+            transform: scale(0.9);
+        }
+
+        .reload-mag-btn.reloading {
+            border-color: #f5a623;
+            color: #f5a623;
+            animation: pulseReload 0.55s infinite alternate;
+        }
+
+        @keyframes pulseReload {
+            from { opacity: 0.55; transform: scale(0.95); }
+            to   { opacity: 1; transform: scale(1.06); }
+        }
+
+        /* BOTTOM-LEFT & BOTTOM-RIGHT: Large Circular Glassmorphic AIM & FIRE */
+        .action-circle {
+            pointer-events: auto;
+            position: absolute;
+            bottom: 26px;
+            width: clamp(74px, 16vw, 94px);
+            height: clamp(74px, 16vw, 94px);
+            border-radius: 50%;
+            border: 2.5px solid rgba(255, 255, 255, 0.78);
+            background: rgba(15, 20, 28, 0.34);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 800;
+            letter-spacing: 2px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), inset 0 0 18px rgba(255, 255, 255, 0.08);
+            transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        #btn-aim {
+            left: 26px;
+        }
+
+        #btn-aim.active {
+            border-color: #f5a623;
+            background: rgba(245, 166, 35, 0.28);
+            color: #fde68a;
+            box-shadow: 0 0 24px rgba(245, 166, 35, 0.45);
+        }
+
+        #btn-fire {
+            right: 26px;
+            border-color: rgba(255, 255, 255, 0.88);
+        }
+
+        #btn-fire:active,
+        #btn-fire.firing {
+            transform: scale(0.91);
+            border-color: #ff453a;
+            background: rgba(255, 69, 58, 0.38);
+            box-shadow: 0 0 28px rgba(255, 69, 58, 0.6);
+        }
+
+        /* KILL FEED (Top-Center) */
+        #kill-feed {
+            position: fixed;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 15;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+
+        @keyframes bannerPop {
+            from { opacity: 0; transform: translateY(-10px) scale(0.95); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        .kill-banner {
+            animation: bannerPop 0.18s ease-out forwards;
+            padding: 6px 14px;
+            border-radius: 6px;
+            background: rgba(8, 12, 18, 0.84);
+            border-left: 4px solid #f5a623;
+            border-right: 4px solid #f5a623;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 1.2px;
+            color: #fde68a;
+            white-space: nowrap;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+        }
+
+        .kill-banner.headshot {
+            border-color: #ff3b30;
+            color: #fca5a5;
+        }
+
+        /* =========================================================
+           LAYER 90: PAUSE MENU OVERLAY
+        ========================================================= */
+        #pause-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 90;
+            background: rgba(5, 8, 14, 0.84);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .modal-card {
+            width: 100%;
+            max-width: 380px;
+            padding: 28px 24px;
+            border-radius: 16px;
+            background: rgba(14, 19, 28, 0.94);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            text-align: center;
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75);
+        }
+
+        .modal-title {
+            margin: 0 0 8px;
+            font-size: 22px;
+            font-weight: 800;
+            letter-spacing: 2px;
+        }
+
+        .modal-sub {
+            margin: 0 0 22px;
+            font-size: 12px;
+            color: #9ca3af;
+            line-height: 1.5;
+        }
+
+        .modal-btn {
+            width: 100%;
+            padding: 13px 18px;
+            margin-bottom: 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            background: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            cursor: pointer;
+        }
+
+        .modal-btn.primary {
+            background: linear-gradient(180deg, #f5a623 0%, #c97f0a 100%);
+            border-color: #fde68a;
+            color: #090b0f;
+        }
+
+        /* =========================================================
+           LAYER 100: START SCREEN OVERLAY
+        ========================================================= */
+        #start-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: radial-gradient(circle at center, rgba(16, 22, 34, 0.94) 0%, rgba(4, 6, 10, 0.98) 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .start-card {
+            width: 100%;
+            max-width: 460px;
+            padding: 32px 26px;
+            border-radius: 18px;
+            background: rgba(12, 16, 24, 0.92);
+            border: 1px solid rgba(245, 166, 35, 0.5);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85), 0 0 30px rgba(245, 166, 35, 0.12);
+        }
+
+        .start-badge {
+            display: inline-block;
+            padding: 5px 12px;
+            border-radius: 999px;
+            background: rgba(245, 166, 35, 0.16);
+            border: 1px solid rgba(245, 166, 35, 0.45);
+            color: #f5a623;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 2px;
+            margin-bottom: 14px;
+        }
+
+        .start-title {
+            margin: 0;
+            font-size: clamp(1.7rem, 5vw, 2.3rem);
+            font-weight: 900;
+            letter-spacing: 2px;
+            line-height: 1.15;
+        }
+
+        .start-title span {
+            color: #f5a623;
+        }
+
+        .start-desc {
+            margin: 14px 0 24px;
+            font-size: 13px;
+            line-height: 1.6;
+            color: #cbd5e1;
+        }
+
+        .start-btn {
+            width: 100%;
+            padding: 17px 24px;
+            border-radius: 12px;
+            border: 2px solid #fde68a;
+            background: linear-gradient(180deg, #f5a623 0%, #c97f0a 100%);
+            color: #090b0f;
+            font-size: 15px;
+            font-weight: 900;
+            letter-spacing: 2.2px;
+            cursor: pointer;
+            box-shadow: 0 0 26px rgba(245, 166, 35, 0.42);
+            transition: transform 0.14s ease, filter 0.14s ease;
+        }
+
+        .start-btn:hover {
+            filter: brightness(1.08);
+        }
+
+        .start-btn:active {
+            transform: scale(0.97);
+        }
+
+        .start-tips {
+            margin-top: 16px;
+            font-size: 11px;
+            color: #94a3b8;
+            line-height: 1.5;
+        }
+
+        #camera-error {
+            display: none;
+            margin-top: 16px;
+            padding: 11px 12px;
+            border-radius: 10px;
+            background: rgba(255, 59, 48, 0.16);
+            border: 1px solid rgba(255, 59, 48, 0.65);
+            color: #fca5a5;
+            font-size: 12px;
+            line-height: 1.5;
+            text-align: left;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- LAYER 100: START SCREEN -->
+    <div id="start-screen">
+        <div class="start-card">
+            <div class="start-badge">BACK CAMERA • REAL-TIME MEDIAPIPE POSE</div>
+            <h1 class="start-title">PUBG REAL-LIFE <span>AR</span><br>1v1 POV</h1>
+            <p class="start-desc">
+                Point your rear camera at a live opponent. MediaPipe tracks human targets in real time—use <strong style="color:#f5a623;">AIM</strong> for iron-sight zoom and <strong style="color:#ff5e57;">FIRE</strong> (or tap anywhere) to shoot.
+            </p>
+            <button class="start-btn" onclick="initSystem()">START BACK CAMERA</button>
+            <div class="start-tips">
+                Headshot: <strong>-100 Instant Kill</strong> &nbsp;•&nbsp; Body Shot: <strong>-35</strong> &nbsp;•&nbsp; Keys: <strong>Space</strong> Fire / <strong>R</strong> Reload
+            </div>
+            <div id="camera-error"></div>
+        </div>
+    </div>
+
+    <!-- LAYER 90: PAUSE MENU -->
+    <div id="pause-overlay">
+        <div class="modal-card">
+            <h2 class="modal-title">MATCH PAUSED</h2>
+            <p class="modal-sub">Real-Life 1v1 AR Combat • Tactical Pistol (17-Round Mag)</p>
+            <button class="modal-btn primary" onclick="togglePause(false)">RESUME MATCH</button>
+            <button class="modal-btn" onclick="resetMatch()">RESET STATS &amp; TIMER</button>
+            <button class="modal-btn" onclick="exitToTitle()">EXIT TO TITLE</button>
+        </div>
+    </div>
+
+    <!-- LAYER 1: LIVE CAMERA VIDEO -->
+    <div id="camera-stage">
+        <video class="input_video" playsinline autoplay muted></video>
+    </div>
+
+    <!-- LAYER 2: INTERACTIVE GAME & PISTOL CANVAS -->
+    <canvas class="output_canvas"></canvas>
+
+    <!-- KILL FEED -->
+    <div id="kill-feed"></div>
+
+    <!-- LAYER 10: REAL-LIFE 1v1 POV HUD -->
+    <div id="hud-layer">
+        <!-- TOP-LEFT: Pause, Timer, Kills, Lock Status -->
+        <div class="hud-top-left">
+            <button class="pause-btn" onclick="togglePause(true)" aria-label="Pause Match">
+                <span class="pause-bar"></span>
+                <span class="pause-bar"></span>
+            </button>
+            <div class="match-meta">
+                <span id="match-timer">00:00</span>
+                <div class="kills-pill">KILLS <span id="kills-val">0</span></div>
+                <div id="lock-pill" class="lock-pill">SCANNING</div>
+            </div>
+        </div>
+
+        <!-- TOP-RIGHT: Compact Tactical Utility Pills -->
+        <div class="hud-top-right">
+            <button id="btn-cam" class="util-btn active" onclick="toggleCameraFacing(event)">BACK CAM</button>
+            <button id="btn-hitbox" class="util-btn active" onclick="toggleHitbox(event)">HITBOX</button>
+            <button id="btn-vr" class="util-btn" onclick="toggleVR(event)">VR SPLIT</button>
+            <button id="btn-fs" class="util-btn" onclick="toggleFullscreen(event)">FULLSCREEN</button>
+        </div>
+
+        <!-- LEFT EDGE: Vertical White 500 HP Bar -->
+        <div class="hp-rail">
+            <div class="hp-label">500</div>
+            <div class="hp-track">
+                <div class="hp-fill" id="hp-fill"></div>
+            </div>
+        </div>
+
+        <!-- RIGHT EDGE: Vertical 17/17 Segmented Ammo Pips + Reload Mag -->
+        <div class="ammo-rail">
+            <div class="ammo-text"><strong id="ammo-now">17</strong><span>/17</span></div>
+            <div class="ammo-pips" id="ammo-pips"></div>
+            <button id="btn-reload" class="reload-mag-btn" onclick="triggerReload(event)" title="Reload [R]">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="6" y="4" width="5" height="16" rx="1"></rect>
+                    <rect x="13" y="4" width="5" height="16" rx="1"></rect>
+                </svg>
+            </button>
+        </div>
+
+        <!-- BOTTOM-LEFT: Circular Glassmorphic AIM (ADS) Button -->
+        <button id="btn-aim" class="action-circle" onclick="toggleADS(event)">AIM</button>
+
+        <!-- BOTTOM-RIGHT: Circular Glassmorphic FIRE Button -->
+        <button id="btn-fire" class="action-circle" onpointerdown="handleFireButton(event)">FIRE</button>
+    </div>
+
+    <!-- =========================================================
+         SYNCHRONOUS INLINE SCRIPT (BACK CAMERA + MEDIAPIPE POSE)
+    ========================================================= -->
+    <script>
+        /* =========================================================
+           1. DOM REFERENCES
+        ========================================================= */
+        const videoElement   = document.querySelector('.input_video');
+        const canvasElement  = document.querySelector('.output_canvas');
+        const canvasCtx      = canvasElement.getContext('2d');
+        const startScreen    = document.getElementById('start-screen');
+        const pauseOverlay   = document.getElementById('pause-overlay');
+        const cameraErrorEl  = document.getElementById('camera-error');
+        const matchTimerEl   = document.getElementById('match-timer');
+        const killsValEl     = document.getElementById('kills-val');
+        const lockPillEl     = document.getElementById('lock-pill');
+        const killFeedEl     = document.getElementById('kill-feed');
+        const ammoNowEl      = document.getElementById('ammo-now');
+        const ammoPipsEl     = document.getElementById('ammo-pips');
+        const btnReload      = document.getElementById('btn-reload');
+        const btnAim         = document.getElementById('btn-aim');
+        const btnFire        = document.getElementById('btn-fire');
+        const btnCam         = document.getElementById('btn-cam');
+        const btnHitbox      = document.getElementById('btn-hitbox');
+        const btnVR          = document.getElementById('btn-vr');
+
+        /* =========================================================
+           2. GAME & CAMERA STATE
+        ========================================================= */
+        let systemActive      = false;
+        let isPaused          = false;
+        let currentFacingMode = 'environment'; // Back camera default
+        let activeStream      = null;
+        let isProcessingFrame = false;
+
+        let showHitboxes = true;
+        let isVRMode     = false;
+        let isADS        = false;
+        let adsBlend     = 0; // 0 = hip-fire, 1 = full ADS iron sights (1.25x zoom)
+
+        // Match & Weapon State
+        const MAX_AMMO = 17;
+        let ammo        = MAX_AMMO;
+        let isReloading = false;
+        let kills       = 0;
+        let matchSecs   = 0;
+        let timerHandle = null;
+
+        // Pistol Animation State
+        let recoilKick      = 0;
+        let muzzleFlashLife = 0;
+        let reloadOffset    = 0;
+
+        // MediaPipe Pose Target State
+        let latestLandmarks = null;
+        let enemyDetected   = false;
+        let enemyHP         = 100;
+        let enemyRespawning = false;
+        let enemyHitFlash   = 0;
+        let currentHeadBox  = null;
+        let currentBodyBox  = null;
+
+        // Visual FX Pools
+        const bulletTracers = [];
+        const shellCasings  = [];
+        const impactSparks  = [];
+        const hitMarkers    = [];
+        const damagePopups  = [];
+
+        /* =========================================================
+           3. BUILD 17 SEGMENTED AMMO PIPS
+        ========================================================= */
+        const pipElements = [];
+        for (let i = 0; i < MAX_AMMO; i++) {
+            const pip = document.createElement('div');
+            pip.className = 'ammo-pip';
+            ammoPipsEl.appendChild(pip);
+            pipElements.push(pip);
+        }
+
+        function updateAmmoUI() {
+            ammoNowEl.textContent = ammo;
+            const isLow = ammo <= 4 && ammo > 0;
+            for (let i = 0; i < MAX_AMMO; i++) {
+                const pip = pipElements[i];
+                if (i < ammo) {
+                    pip.classList.remove('spent');
+                    pip.classList.toggle('low', isLow);
+                } else {
+                    pip.classList.add('spent');
+                    pip.classList.remove('low');
+                }
+            }
+        }
+
+        /* =========================================================
+           4. WEB AUDIO API SYNTHESIZER
+        ========================================================= */
+        let audioCtx = null;
+
+        function initAudio() {
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    if (AC) audioCtx = new AC();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            } catch (e) {}
+        }
+
+        function playGunshotSound() {
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                const len = Math.floor(audioCtx.sampleRate * 0.13);
+                const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+                const data = buf.getChannelData(0);
+                for (let i = 0; i < len; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.026));
+                }
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buf;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1450, now);
+                filter.Q.setValueAtTime(0.8, now);
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.6, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                noise.start(now);
+
+                // Low-end pistol punch
+                const osc = audioCtx.createOscillator();
+                const og = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+                og.gain.setValueAtTime(0.45, now);
+                og.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.connect(og);
+                og.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            } catch (e) {}
+        }
+
+        function playDryFireSound() {
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(1600, now);
+                g.gain.setValueAtTime(0.14, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.035);
+            } catch (e) {}
+        }
+
+        function playReloadSound() {
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                // Mag out, mag in, slide rack
+                [0, 0.34, 0.68].forEach((t, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(idx === 2 ? 680 : 320, now + t);
+                    osc.frequency.exponentialRampToValueAtTime(idx === 2 ? 220 : 140, now + t + 0.07);
+                    g.gain.setValueAtTime(0.18, now + t);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + t + 0.08);
+                    osc.connect(g);
+                    g.connect(audioCtx.destination);
+                    osc.start(now + t);
+                    osc.stop(now + t + 0.085);
+                });
+            } catch (e) {}
+        }
+
+        function playHitSound(isHeadshot) {
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                if (isHeadshot) {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(2200, now);
+                    osc.frequency.exponentialRampToValueAtTime(1500, now + 0.22);
+                    g.gain.setValueAtTime(0.4, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+                    osc.connect(g);
+                    g.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.24);
+                } else {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(920, now);
+                    osc.frequency.exponentialRampToValueAtTime(340, now + 0.05);
+                    g.gain.setValueAtTime(0.22, now);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                    osc.connect(g);
+                    g.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.065);
+                }
+            } catch (e) {}
+        }
+
+        function playEliminationSound() {
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                [540, 810].forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.075);
+                    g.gain.setValueAtTime(0.26, now + idx * 0.075);
+                    g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.075 + 0.2);
+                    osc.connect(g);
+                    g.connect(audioCtx.destination);
+                    osc.start(now + idx * 0.075);
+                    osc.stop(now + idx * 0.075 + 0.21);
+                });
+            } catch (e) {}
+        }
+
+        /* =========================================================
+           5. CAMERA MANAGEMENT (BACK CAMERA DEFAULT + FALLBACK)
+        ========================================================= */
+        function isMirroredCamera() {
+            return currentFacingMode === 'user';
+        }
+
+        function applyVideoTransform() {
+            const zoom = 1 + adsBlend * 0.25;
+            const flipX = isMirroredCamera() ? -1 : 1;
+            videoElement.style.transform = `scale(${zoom * flipX}, ${zoom})`;
+        }
+
+        async function startCameraStream(facingMode) {
+            // Stop any existing stream first
+            if (activeStream) {
+                activeStream.getTracks().forEach(track => track.stop());
+                activeStream = null;
+            }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error('Camera API unavailable. Please open this page over HTTPS or localhost.');
+            }
+
+            let stream = null;
+            try {
+                // Primary: Requested rear/front camera with HD resolution
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: facingMode },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+            } catch (primaryErr) {
+                // Automatic fallback for laptops/desktops without a rear camera
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: true,
+                    audio: false
+                });
+            }
+
+            activeStream = stream;
+            videoElement.srcObject = stream;
+            await videoElement.play();
+            applyVideoTransform();
+        }
+
+        /* =========================================================
+           6. CLASSIC MEDIAPIPE POSE SETUP
+        ========================================================= */
+        function onPoseResults(results) {
+            if (results.poseLandmarks && results.poseLandmarks.length > 0) {
+                latestLandmarks = results.poseLandmarks;
+                if (!enemyDetected) {
+                    enemyDetected = true;
+                    lockPillEl.textContent = 'TARGET LOCKED';
+                    lockPillEl.classList.add('locked');
+                }
+            } else {
+                latestLandmarks = null;
+                if (enemyDetected) {
+                    enemyDetected = false;
+                    lockPillEl.textContent = 'SCANNING';
+                    lockPillEl.classList.remove('locked');
+                }
+            }
+        }
+
+        const pose = new Pose({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+        });
+        pose.setOptions({
+            modelComplexity: 1,
+            smoothLandmarks: true,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        pose.onResults(onPoseResults);
+
+        /* =========================================================
+           7. EXACT OBJECT-FIT: COVER + ADS ZOOM COORDINATE MAPPING
+        ========================================================= */
+        function getCoverTransform(viewW, viewH) {
+            const vidW = videoElement.videoWidth || 1280;
+            const vidH = videoElement.videoHeight || 720;
+            const zoom = 1 + adsBlend * 0.25;
+            const scale = Math.max(viewW / vidW, viewH / vidH) * zoom;
+            const drawW = vidW * scale;
+            const drawH = vidH * scale;
+            const offsetX = (viewW - drawW) / 2;
+            const offsetY = (viewH - drawH) / 2;
+            return { drawW, drawH, offsetX, offsetY };
+        }
+
+        function mapLandmark(lm, viewW, viewH, ox, oy) {
+            const t = getCoverTransform(viewW, viewH);
+            const nx = isMirroredCamera() ? (1 - lm.x) : lm.x;
+            return {
+                x: ox + t.offsetX + nx * t.drawW,
+                y: oy + t.offsetY + lm.y * t.drawH,
+                vis: lm.visibility !== undefined ? lm.visibility : 1
+            };
+        }
+
+        function computeHitboxes(landmarks, viewW, viewH, ox, oy) {
+            if (!landmarks || landmarks.length < 33) return { head: null, body: null };
+
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            let visCount = 0;
+
+            for (let i = 0; i < landmarks.length; i++) {
+                const pt = mapLandmark(landmarks[i], viewW, viewH, ox, oy);
+                if (pt.vis > 0.35) {
+                    visCount++;
+                    if (pt.x < minX) minX = pt.x;
+                    if (pt.y < minY) minY = pt.y;
+                    if (pt.x > maxX) maxX = pt.x;
+                    if (pt.y > maxY) maxY = pt.y;
+                }
+            }
+            if (visCount < 4) return { head: null, body: null };
+
+            // Headshot box (nose, eyes, ears: landmarks 0-10)
+            let hMinX = Infinity, hMinY = Infinity, hMaxX = -Infinity, hMaxY = -Infinity;
+            let hVis = 0;
+            for (let i = 0; i <= 10; i++) {
+                const pt = mapLandmark(landmarks[i], viewW, viewH, ox, oy);
+                if (pt.vis > 0.35) {
+                    hVis++;
+                    if (pt.x < hMinX) hMinX = pt.x;
+                    if (pt.y < hMinY) hMinY = pt.y;
+                    if (pt.x > hMaxX) hMaxX = pt.x;
+                    if (pt.y > hMaxY) hMaxY = pt.y;
+                }
+            }
+
+            let head = null;
+            if (hVis >= 2) {
+                const lEar = mapLandmark(landmarks[7], viewW, viewH, ox, oy);
+                const rEar = mapLandmark(landmarks[8], viewW, viewH, ox, oy);
+                const lSh  = mapLandmark(landmarks[11], viewW, viewH, ox, oy);
+                const rSh  = mapLandmark(landmarks[12], viewW, viewH, ox, oy);
+
+                const earDist = Math.hypot(lEar.x - rEar.x, lEar.y - rEar.y);
+                const shDist  = Math.hypot(lSh.x - rSh.x, lSh.y - rSh.y);
+                const ref = Math.max(earDist * 1.45, shDist * 0.42, (hMaxX - hMinX) * 1.4, 42);
+
+                const cx = (hMinX + hMaxX) / 2;
+                const cy = (hMinY + hMaxY) / 2 - ref * 0.08;
+                head = {
+                    x: cx - ref * 0.55,
+                    y: cy - ref * 0.65,
+                    w: ref * 1.1,
+                    h: ref * 1.25
+                };
+
+                minX = Math.min(minX, head.x);
+                minY = Math.min(minY, head.y);
+                maxX = Math.max(maxX, head.x + head.w);
+                maxY = Math.max(maxY, head.y + head.h);
+            }
+
+            const padX = Math.max(14, (maxX - minX) * 0.08);
+            const padY = Math.max(14, (maxY - minY) * 0.05);
+
+            return {
+                head,
+                body: {
+                    x: minX - padX,
+                    y: minY - padY,
+                    w: (maxX - minX) + padX * 2,
+                    h: (maxY - minY) + padY * 2
+                }
+            };
+        }
+
+        function pointInBox(px, py, box) {
+            if (!box) return false;
+            return px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h;
+        }
+
+        /* =========================================================
+           8. COMBAT: FIRE, RELOAD, KILL FEED
+        ========================================================= */
+        function showKillBanner(text, isHeadshot) {
+            const el = document.createElement('div');
+            el.className = 'kill-banner' + (isHeadshot ? ' headshot' : '');
+            el.textContent = text;
+            killFeedEl.prepend(el);
+            while (killFeedEl.children.length > 3) {
+                killFeedEl.removeChild(killFeedEl.lastChild);
+            }
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => el.remove(), 260);
+            }, 2200);
+        }
+
+        function startReload() {
+            if (isReloading || ammo === MAX_AMMO) return;
+            isReloading = true;
+            btnReload.classList.add('reloading');
+            playReloadSound();
+
+            setTimeout(() => {
+                ammo = MAX_AMMO;
+                isReloading = false;
+                btnReload.classList.remove('reloading');
+                updateAmmoUI();
+            }, 950);
+        }
+
+        function fireAt(screenX, screenY) {
+            if (!systemActive || isPaused) return;
+            initAudio();
+
+            if (isReloading) return;
+            if (ammo <= 0) {
+                playDryFireSound();
+                startReload();
+                return;
+            }
+
+            ammo--;
+            recoilKick = 1.0;
+            muzzleFlashLife = 1.0;
+            playGunshotSound();
+            updateAmmoUI();
+
+            // Map coordinate for VR split-screen
+            const viewW = isVRMode ? canvasElement.width / 2 : canvasElement.width;
+            const tx = isVRMode ? (screenX % viewW) : screenX;
+            const ty = screenY;
+
+            // Muzzle origin based on hip-fire vs ADS
+            const muzzleX = viewW * (0.56 - adsBlend * 0.06);
+            const muzzleY = canvasElement.height * (0.68 - adsBlend * 0.07);
+
+            // Bullet tracer
+            bulletTracers.push({ x1: muzzleX, y1: muzzleY, x2: tx, y2: ty, life: 1.0 });
+
+            // Brass shell casing ejection
+            shellCasings.push({
+                x: muzzleX + 26,
+                y: muzzleY + 14,
+                vx: 4.5 + Math.random() * 3.5,
+                vy: -5.5 - Math.random() * 3.0,
+                rot: Math.random() * Math.PI,
+                vrot: 0.3 + Math.random() * 0.25,
+                life: 1.0
+            });
+
+            // Impact sparks
+            for (let i = 0; i < 6; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const sp = 2 + Math.random() * 4.5;
+                impactSparks.push({
+                    x: tx, y: ty,
+                    vx: Math.cos(a) * sp,
+                    vy: Math.sin(a) * sp,
+                    life: 1.0
+                });
+            }
+
+            // Hit detection against MediaPipe Pose hitboxes
+            if (enemyDetected && !enemyRespawning) {
+                const isHead = pointInBox(tx, ty, currentHeadBox);
+                const isBody = !isHead && pointInBox(tx, ty, currentBodyBox);
+
+                if (isHead || isBody) {
+                    const dmg = isHead ? 100 : 35;
+                    enemyHP = Math.max(0, enemyHP - dmg);
+                    enemyHitFlash = 1.0;
+
+                    playHitSound(isHead);
+
+                    hitMarkers.push({
+                        x: tx, y: ty,
+                        color: isHead ? '#ff3b30' : '#ffffff',
+                        life: 1.0
+                    });
+
+                    damagePopups.push({
+                        x: tx, y: ty - 16,
+                        text: isHead ? '-100 HEADSHOT!' : '-35',
+                        color: isHead ? '#ff3b30' : '#ffffff',
+                        life: 1.0
+                    });
+
+                    if (enemyHP <= 0) {
+                        kills++;
+                        killsValEl.textContent = kills;
+                        enemyRespawning = true;
+                        playEliminationSound();
+                        showKillBanner(isHead ? 'HEADSHOT • ELIMINATED TARGET' : 'ELIMINATED TARGET', isHead);
+                        setTimeout(() => {
+                            enemyHP = 100;
+                            enemyRespawning = false;
+                        }, 1500);
+                    }
+                }
+            }
+
+            if (ammo === 0) {
+                setTimeout(startReload, 250);
+            }
+        }
+
+        /* =========================================================
+           9. CANVAS RENDERING (GLOVED PISTOL, HUD OVERLAYS, VR)
+        ========================================================= */
+        function drawVideoToViewport(ox, oy, viewW, viewH) {
+            if (videoElement.readyState < 2 || videoElement.videoWidth === 0) return;
+            const t = getCoverTransform(viewW, viewH);
+            canvasCtx.save();
+            canvasCtx.beginPath();
+            canvasCtx.rect(ox, oy, viewW, viewH);
+            canvasCtx.clip();
+            if (isMirroredCamera()) {
+                canvasCtx.translate(ox + viewW, oy);
+                canvasCtx.scale(-1, 1);
+                canvasCtx.drawImage(videoElement, t.offsetX, t.offsetY, t.drawW, t.drawH);
+            } else {
+                canvasCtx.drawImage(videoElement, ox + t.offsetX, oy + t.offsetY, t.drawW, t.drawH);
+            }
+            canvasCtx.restore();
+        }
+
+        function drawTacticalPistol(ox, oy, viewW, viewH) {
+            const now = performance.now() * 0.0022;
+            const swayX = Math.sin(now) * (5 - adsBlend * 3.5);
+            const swayY = Math.cos(now * 1.4) * (3.5 - adsBlend * 2.5);
+
+            // Hip-fire sits slightly right of center; ADS aligns dead-center
+            const baseX = ox + viewW * (0.56 - adsBlend * 0.06) + swayX;
+            const baseY = oy + viewH * (0.94 - adsBlend * 0.05) + swayY + recoilKick * 28 + reloadOffset * 130;
+            const scale = Math.min(viewW, viewH) / 480 * (0.95 + adsBlend * 0.14);
+
+            canvasCtx.save();
+            canvasCtx.translate(baseX, baseY);
+            canvasCtx.scale(scale, scale);
+            canvasCtx.rotate(-recoilKick * 0.09);
+
+            // Muzzle Flash (behind top of slide)
+            if (muzzleFlashLife > 0) {
+                canvasCtx.save();
+                canvasCtx.translate(0, -182);
+                canvasCtx.globalAlpha = muzzleFlashLife;
+                const grad = canvasCtx.createRadialGradient(0, 0, 4, 0, 0, 68 * muzzleFlashLife);
+                grad.addColorStop(0, '#ffffff');
+                grad.addColorStop(0.35, '#fde68a');
+                grad.addColorStop(0.7, 'rgba(245, 166, 35, 0.75)');
+                grad.addColorStop(1, 'rgba(255, 59, 48, 0)');
+                canvasCtx.fillStyle = grad;
+                canvasCtx.beginPath();
+                canvasCtx.arc(0, 0, 68 * muzzleFlashLife, 0, Math.PI * 2);
+                canvasCtx.fill();
+                canvasCtx.restore();
+            }
+
+            // Gloved Support & Firing Hands (Dark tactical leather gloves)
+            const gloveGrad = canvasCtx.createLinearGradient(-95, -60, 95, 70);
+            gloveGrad.addColorStop(0, '#2a2d34');
+            gloveGrad.addColorStop(0.5, '#17191e');
+            gloveGrad.addColorStop(1, '#0b0c0f');
+
+            // Left gloved hand wrapping around grip
+            canvasCtx.fillStyle = gloveGrad;
+            canvasCtx.strokeStyle = '#3b3f4a';
+            canvasCtx.lineWidth = 2;
+            canvasCtx.beginPath();
+            canvasCtx.moveTo(-115, 75);
+            canvasCtx.quadraticCurveTo(-82, -28, -32, -48);
+            canvasCtx.lineTo(-10, -40);
+            canvasCtx.lineTo(-18, 75);
+            canvasCtx.closePath();
+            canvasCtx.fill();
+            canvasCtx.stroke();
+
+            // Right gloved hand & thumb
+            canvasCtx.beginPath();
+            canvasCtx.moveTo(125, 75);
+            canvasCtx.quadraticCurveTo(92, -32, 34, -52);
+            canvasCtx.lineTo(12, -42);
+            canvasCtx.lineTo(18, 75);
+            canvasCtx.closePath();
+            canvasCtx.fill();
+            canvasCtx.stroke();
+
+            // Knuckle armor highlight
+            canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+            canvasCtx.beginPath();
+            canvasCtx.ellipse(-34, -22, 18, 10, -0.3, 0, Math.PI * 2);
+            canvasCtx.ellipse(34, -22, 18, 10, 0.3, 0, Math.PI * 2);
+            canvasCtx.fill();
+
+            // Pistol Lower Receiver / Frame
+            canvasCtx.fillStyle = '#1b1f27';
+            canvasCtx.strokeStyle = '#394150';
+            canvasCtx.lineWidth = 2;
+            canvasCtx.beginPath();
+            canvasCtx.roundRect(-24, -108, 48, 72, 6);
+            canvasCtx.fill();
+            canvasCtx.stroke();
+
+            // Tan/Amber Tactical Grip Accent (matches classic POV pistol)
+            canvasCtx.fillStyle = '#d48b3b';
+            canvasCtx.beginPath();
+            canvasCtx.roundRect(-14, -102, 28, 36, 4);
+            canvasCtx.fill();
+
+            // Pistol Slide (Top Metal Block - kicks back slightly on recoil)
+            const slideBack = recoilKick * 12;
+            const slideGrad = canvasCtx.createLinearGradient(-26, -168, 26, -104);
+            slideGrad.addColorStop(0, '#363d49');
+            slideGrad.addColorStop(0.5, '#1d222b');
+            slideGrad.addColorStop(1, '#11141a');
+
+            canvasCtx.fillStyle = slideGrad;
+            canvasCtx.strokeStyle = '#525c6e';
+            canvasCtx.lineWidth = 1.8;
+            canvasCtx.beginPath();
+            canvasCtx.roundRect(-26, -168 + slideBack, 52, 66, 5);
+            canvasCtx.fill();
+            canvasCtx.stroke();
+
+            // Slide Rear Plate
+            canvasCtx.fillStyle = '#11141a';
+            canvasCtx.fillRect(-18, -158 + slideBack, 36, 46);
+
+            // Rear Iron Sights (Two crisp white tritium dots)
+            canvasCtx.fillStyle = '#0c0f14';
+            canvasCtx.fillRect(-23, -176 + slideBack, 13, 10);
+            canvasCtx.fillRect(10, -176 + slideBack, 13, 10);
+
+            canvasCtx.fillStyle = '#ffffff';
+            canvasCtx.beginPath();
+            canvasCtx.arc(-16.5, -171 + slideBack, 2.3, 0, Math.PI * 2);
+            canvasCtx.arc(16.5, -171 + slideBack, 2.3, 0, Math.PI * 2);
+            canvasCtx.fill();
+
+            // Front Iron Sight Post (Red/Amber dot aligned in center)
+            canvasCtx.fillStyle = '#161a22';
+            canvasCtx.fillRect(-3.5, -180 + slideBack, 7, 12);
+            canvasCtx.fillStyle = isADS ? '#ff3b30' : '#f5a623';
+            canvasCtx.beginPath();
+            canvasCtx.arc(0, -174 + slideBack, 2.2, 0, Math.PI * 2);
+            canvasCtx.fill();
+
+            canvasCtx.restore();
+        }
+
+        function drawEnemyOverlay(hBox, bBox) {
+            if (!bBox || !showHitboxes) return;
+
+            const corner = Math.min(bBox.w, bBox.h) * 0.16;
+
+            // Hit flash fill
+            if (enemyHitFlash > 0) {
+                canvasCtx.fillStyle = `rgba(255, 59, 48, ${enemyHitFlash * 0.25})`;
+                canvasCtx.fillRect(bBox.x, bBox.y, bBox.w, bBox.h);
+            }
+
+            // Subtle Tactical Corner Brackets
+            canvasCtx.strokeStyle = enemyRespawning ? 'rgba(148, 163, 184, 0.7)' : 'rgba(245, 166, 35, 0.9)';
+            canvasCtx.lineWidth = 2.5;
+            canvasCtx.beginPath();
+            // TL
+            canvasCtx.moveTo(bBox.x, bBox.y + corner);
+            canvasCtx.lineTo(bBox.x, bBox.y);
+            canvasCtx.lineTo(bBox.x + corner, bBox.y);
+            // TR
+            canvasCtx.moveTo(bBox.x + bBox.w - corner, bBox.y);
+            canvasCtx.lineTo(bBox.x + bBox.w, bBox.y);
+            canvasCtx.lineTo(bBox.x + bBox.w, bBox.y + corner);
+            // BL
+            canvasCtx.moveTo(bBox.x, bBox.y + bBox.h - corner);
+            canvasCtx.lineTo(bBox.x, bBox.y + bBox.h);
+            canvasCtx.lineTo(bBox.x + corner, bBox.y + bBox.h);
+            // BR
+            canvasCtx.moveTo(bBox.x + bBox.w - corner, bBox.y + bBox.h);
+            canvasCtx.lineTo(bBox.x + bBox.w, bBox.y + bBox.h);
+            canvasCtx.lineTo(bBox.x + bBox.w, bBox.y + bBox.h - corner);
+            canvasCtx.stroke();
+
+            // Subtle Headshot Box
+            if (hBox && !enemyRespawning) {
+                canvasCtx.strokeStyle = 'rgba(255, 59, 48, 0.75)';
+                canvasCtx.lineWidth = 1.4;
+                canvasCtx.setLineDash([4, 4]);
+                canvasCtx.strokeRect(hBox.x, hBox.y, hBox.w, hBox.h);
+                canvasCtx.setLineDash([]);
+            }
+
+            // Floating Enemy HP Bar (100 HP)
+            const barW = Math.max(76, Math.min(bBox.w, 145));
+            const barH = 6;
+            const barX = bBox.x + (bBox.w - barW) / 2;
+            const barY = bBox.y - 16;
+
+            canvasCtx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+            canvasCtx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+
+            const ratio = Math.max(0, enemyHP / 100);
+            canvasCtx.fillStyle = enemyRespawning ? '#64748b' : (ratio > 0.35 ? '#22c55e' : '#ff3b30');
+            canvasCtx.fillRect(barX, barY, barW * ratio, barH);
+
+            canvasCtx.font = 'bold 11px Inter, sans-serif';
+            canvasCtx.textAlign = 'center';
+            canvasCtx.fillStyle = enemyRespawning ? '#cbd5e1' : '#ffffff';
+            canvasCtx.fillText(enemyRespawning ? 'ELIMINATED' : (enemyHP + ' HP'), barX + barW / 2, barY - 5);
+            canvasCtx.textAlign = 'left';
+        }
+
+        function drawCrosshair(cx, cy, isLocked) {
+            canvasCtx.save();
+            const color = isLocked ? '#ff3b30' : '#ffffff';
+
+            if (adsBlend > 0.5) {
+                // Crisp Red-Dot ADS Reticle
+                canvasCtx.strokeStyle = isLocked ? '#ff3b30' : 'rgba(255, 255, 255, 0.75)';
+                canvasCtx.lineWidth = 1.6;
+                canvasCtx.beginPath();
+                canvasCtx.arc(cx, cy, 14 + recoilKick * 6, 0, Math.PI * 2);
+                canvasCtx.stroke();
+
+                canvasCtx.fillStyle = '#ff3b30';
+                canvasCtx.beginPath();
+                canvasCtx.arc(cx, cy, 2.8, 0, Math.PI * 2);
+                canvasCtx.fill();
+            } else {
+                // Standard Tactical Crosshair
+                const gap = 8 + recoilKick * 12;
+                const len = 10;
+                canvasCtx.strokeStyle = color;
+                canvasCtx.lineWidth = 2;
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(cx - gap - len, cy); canvasCtx.lineTo(cx - gap, cy);
+                canvasCtx.moveTo(cx + gap, cy);       canvasCtx.lineTo(cx + gap + len, cy);
+                canvasCtx.moveTo(cx, cy - gap - len); canvasCtx.lineTo(cx, cy - gap);
+                canvasCtx.moveTo(cx, cy + gap);       canvasCtx.lineTo(cx, cy + gap + len);
+                canvasCtx.stroke();
+
+                canvasCtx.fillStyle = isLocked ? '#ff3b30' : 'rgba(255, 255, 255, 0.9)';
+                canvasCtx.beginPath();
+                canvasCtx.arc(cx, cy, 2, 0, Math.PI * 2);
+                canvasCtx.fill();
+            }
+
+            // Bright Red Lock-On Diamond when aimed at a detected human
+            if (isLocked) {
+                const r = 22 + recoilKick * 6;
+                canvasCtx.strokeStyle = '#ff3b30';
+                canvasCtx.lineWidth = 2;
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(cx, cy - r);
+                canvasCtx.lineTo(cx + r, cy);
+                canvasCtx.lineTo(cx, cy + r);
+                canvasCtx.lineTo(cx - r, cy);
+                canvasCtx.closePath();
+                canvasCtx.stroke();
+            }
+
+            canvasCtx.restore();
+        }
+
+        function drawEffects(ox, oy) {
+            // Bullet Tracers
+            for (let i = 0; i < bulletTracers.length; i++) {
+                const tr = bulletTracers[i];
+                canvasCtx.strokeStyle = `rgba(253, 230, 138, ${tr.life * 0.85})`;
+                canvasCtx.lineWidth = 2;
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(ox + tr.x1, oy + tr.y1);
+                canvasCtx.lineTo(ox + tr.x2, oy + tr.y2);
+                canvasCtx.stroke();
+            }
+
+            // Shell Casings
+            for (let i = 0; i < shellCasings.length; i++) {
+                const sh = shellCasings[i];
+                canvasCtx.save();
+                canvasCtx.translate(ox + sh.x, oy + sh.y);
+                canvasCtx.rotate(sh.rot);
+                canvasCtx.globalAlpha = sh.life;
+                canvasCtx.fillStyle = '#eab308';
+                canvasCtx.fillRect(-5, -2.2, 10, 4.4);
+                canvasCtx.restore();
+            }
+
+            // Impact Sparks
+            for (let i = 0; i < impactSparks.length; i++) {
+                const sp = impactSparks[i];
+                canvasCtx.fillStyle = '#fde68a';
+                canvasCtx.globalAlpha = sp.life;
+                canvasCtx.beginPath();
+                canvasCtx.arc(ox + sp.x, oy + sp.y, 2.2, 0, Math.PI * 2);
+                canvasCtx.fill();
+                canvasCtx.globalAlpha = 1;
+            }
+
+            // Crisp Hitmarker X
+            for (let i = 0; i < hitMarkers.length; i++) {
+                const hm = hitMarkers[i];
+                const hx = ox + hm.x;
+                const hy = oy + hm.y;
+                canvasCtx.strokeStyle = hm.color;
+                canvasCtx.globalAlpha = hm.life;
+                canvasCtx.lineWidth = 2.8;
+                canvasCtx.beginPath();
+                canvasCtx.moveTo(hx - 12, hy - 12); canvasCtx.lineTo(hx - 4, hy - 4);
+                canvasCtx.moveTo(hx + 12, hy - 12); canvasCtx.lineTo(hx + 4, hy - 4);
+                canvasCtx.moveTo(hx - 12, hy + 12); canvasCtx.lineTo(hx - 4, hy + 4);
+                canvasCtx.moveTo(hx + 12, hy + 12); canvasCtx.lineTo(hx + 4, hy + 4);
+                canvasCtx.stroke();
+                canvasCtx.globalAlpha = 1;
+            }
+
+            // Floating Damage Numbers
+            for (let i = 0; i < damagePopups.length; i++) {
+                const dp = damagePopups[i];
+                canvasCtx.font = '800 17px Inter, sans-serif';
+                canvasCtx.textAlign = 'center';
+                canvasCtx.globalAlpha = dp.life;
+                canvasCtx.fillStyle = '#000000';
+                canvasCtx.fillText(dp.text, ox + dp.x + 1.5, oy + dp.y + 1.5);
+                canvasCtx.fillStyle = dp.color;
+                canvasCtx.fillText(dp.text, ox + dp.x, oy + dp.y);
+                canvasCtx.globalAlpha = 1;
+                canvasCtx.textAlign = 'left';
+            }
+        }
+
+        function renderViewport(ox, oy, viewW, viewH) {
+            canvasCtx.save();
+            canvasCtx.beginPath();
+            canvasCtx.rect(ox, oy, viewW, viewH);
+            canvasCtx.clip();
+
+            if (isVRMode) {
+                drawVideoToViewport(ox, oy, viewW, viewH);
+            }
+
+            let hBox = null, bBox = null;
+            if (latestLandmarks) {
+                const boxes = computeHitboxes(latestLandmarks, viewW, viewH, ox, oy);
+                hBox = boxes.head;
+                bBox = boxes.body;
+                if (ox === 0) {
+                    currentHeadBox = hBox;
+                    currentBodyBox = bBox;
+                }
+                drawEnemyOverlay(hBox, bBox);
+            } else if (ox === 0) {
+                currentHeadBox = null;
+                currentBodyBox = null;
+            }
+
+            drawEffects(ox, oy);
+            drawTacticalPistol(ox, oy, viewW, viewH);
+
+            // Center Crosshair (checks lock-on against detected human)
+            const cx = ox + viewW / 2;
+            const cy = oy + viewH / 2;
+            const isLocked = !enemyRespawning && (pointInBox(cx, cy, hBox) || pointInBox(cx, cy, bBox));
+            drawCrosshair(cx, cy, isLocked);
+
+            canvasCtx.restore();
+        }
+
+        function updateAnimations() {
+            // Smooth ADS blend
+            const targetADS = isADS ? 1 : 0;
+            const prevADS = adsBlend;
+            adsBlend += (targetADS - adsBlend) * 0.22;
+            if (Math.abs(adsBlend - prevADS) > 0.001) {
+                applyVideoTransform();
+            }
+
+            // Smooth reload dip
+            const targetReload = isReloading ? 1 : 0;
+            reloadOffset += (targetReload - reloadOffset) * 0.2;
+
+            // Decay recoil, flash, hit flash
+            if (recoilKick > 0) recoilKick = Math.max(0, recoilKick - 0.13);
+            if (muzzleFlashLife > 0) muzzleFlashLife = Math.max(0, muzzleFlashLife - 0.25);
+            if (enemyHitFlash > 0) enemyHitFlash = Math.max(0, enemyHitFlash - 0.08);
+
+            // Update FX pools
+            for (let i = bulletTracers.length - 1; i >= 0; i--) {
+                bulletTracers[i].life -= 0.18;
+                if (bulletTracers[i].life <= 0) bulletTracers.splice(i, 1);
+            }
+            for (let i = shellCasings.length - 1; i >= 0; i--) {
+                const sh = shellCasings[i];
+                sh.x += sh.vx;
+                sh.y += sh.vy;
+                sh.vy += 0.45; // gravity
+                sh.rot += sh.vrot;
+                sh.life -= 0.035;
+                if (sh.life <= 0) shellCasings.splice(i, 1);
+            }
+            for (let i = impactSparks.length - 1; i >= 0; i--) {
+                const sp = impactSparks[i];
+                sp.x += sp.vx;
+                sp.y += sp.vy;
+                sp.life -= 0.1;
+                if (sp.life <= 0) impactSparks.splice(i, 1);
+            }
+            for (let i = hitMarkers.length - 1; i >= 0; i--) {
+                hitMarkers[i].life -= 0.065;
+                if (hitMarkers[i].life <= 0) hitMarkers.splice(i, 1);
+            }
+            for (let i = damagePopups.length - 1; i >= 0; i--) {
+                damagePopups[i].y -= 1.2;
+                damagePopups[i].life -= 0.024;
+                if (damagePopups[i].life <= 0) damagePopups.splice(i, 1);
+            }
+        }
+
+        /* =========================================================
+           10. MAIN RENDER + POSE PROCESSING LOOP
+        ========================================================= */
+        function mainLoop() {
+            if (systemActive && !isPaused) {
+                // Feed video frames continuously to MediaPipe Pose with guard
+                if (!isProcessingFrame && videoElement.readyState >= 2 && videoElement.videoWidth > 0) {
+                    isProcessingFrame = true;
+                    pose.send({ image: videoElement })
+                        .catch(() => {})
+                        .finally(() => { isProcessingFrame = false; });
+                }
+
+                canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+                if (isVRMode) {
+                    const halfW = canvasElement.width / 2;
+                    renderViewport(0, 0, halfW, canvasElement.height);
+                    renderViewport(halfW, 0, halfW, canvasElement.height);
+                    canvasCtx.fillStyle = '#000000';
+                    canvasCtx.fillRect(halfW - 2, 0, 4, canvasElement.height);
+                } else {
+                    renderViewport(0, 0, canvasElement.width, canvasElement.height);
+                }
+
+                updateAnimations();
+            }
+
+            requestAnimationFrame(mainLoop);
+        }
+
+        /* =========================================================
+           11. MATCH TIMER & UI HANDLERS
+        ========================================================= */
+        function startMatchTimer() {
+            if (timerHandle) clearInterval(timerHandle);
+            timerHandle = setInterval(() => {
+                if (!systemActive || isPaused) return;
+                matchSecs++;
+                const m = String(Math.floor(matchSecs / 60)).padStart(2, '0');
+                const s = String(matchSecs % 60).padStart(2, '0');
+                matchTimerEl.textContent = `${m}:${s}`;
+            }, 1000);
+        }
+
+        async function initSystem() {
+            initAudio();
+            cameraErrorEl.style.display = 'none';
+
+            try {
+                await startCameraStream(currentFacingMode);
+                startScreen.style.display = 'none';
+                systemActive = true;
+                isPaused = false;
+                updateAmmoUI();
+                startMatchTimer();
+            } catch (err) {
+                console.error('Camera initialization failed:', err);
+                cameraErrorEl.textContent = 'Camera Error: ' + (err && err.message ? err.message : 'Unable to access camera. Please allow camera permissions and use HTTPS/localhost.');
+                cameraErrorEl.style.display = 'block';
+            }
+        }
+
+        async function toggleCameraFacing(event) {
+            if (event) event.stopPropagation();
+            currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+            btnCam.textContent = currentFacingMode === 'environment' ? 'BACK CAM' : 'FRONT CAM';
+            btnCam.classList.toggle('active', currentFacingMode === 'environment');
+
+            if (systemActive) {
+                try {
+                    await startCameraStream(currentFacingMode);
+                } catch (err) {
+                    console.warn('Could not switch camera:', err);
+                }
+            }
+        }
+
+        function toggleADS(event) {
+            if (event) event.stopPropagation();
+            isADS = !isADS;
+            btnAim.classList.toggle('active', isADS);
+        }
+
+        function handleFireButton(event) {
+            if (event) {
+                event.stopPropagation();
+                event.preventDefault();
+            }
+            btnFire.classList.add('firing');
+            setTimeout(() => btnFire.classList.remove('firing'), 90);
+
+            const viewW = isVRMode ? canvasElement.width / 2 : canvasElement.width;
+            fireAt(viewW / 2, canvasElement.height / 2);
+        }
+
+        function triggerReload(event) {
+            if (event) event.stopPropagation();
+            startReload();
+        }
+
+        function toggleHitbox(event) {
+            if (event) event.stopPropagation();
+            showHitboxes = !showHitboxes;
+            btnHitbox.classList.toggle('active', showHitboxes);
+        }
+
+        function toggleVR(event) {
+            if (event) event.stopPropagation();
+            isVRMode = !isVRMode;
+            btnVR.classList.toggle('active', isVRMode);
+            videoElement.classList.toggle('vr-hidden', isVRMode);
+        }
+
+        function toggleFullscreen(event) {
+            if (event) event.stopPropagation();
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        function togglePause(pauseState) {
+            isPaused = pauseState;
+            pauseOverlay.style.display = isPaused ? 'flex' : 'none';
+        }
+
+        function resetMatch() {
+            kills = 0;
+            matchSecs = 0;
+            ammo = MAX_AMMO;
+            enemyHP = 100;
+            enemyRespawning = false;
+            killsValEl.textContent = '0';
+            matchTimerEl.textContent = '00:00';
+            updateAmmoUI();
+            togglePause(false);
+        }
+
+        function exitToTitle() {
+            systemActive = false;
+            isPaused = false;
+            pauseOverlay.style.display = 'none';
+            startScreen.style.display = 'flex';
+            if (activeStream) {
+                activeStream.getTracks().forEach(t => t.stop());
+                activeStream = null;
+            }
+        }
+
+        /* =========================================================
+           12. DIRECT SCREEN TAP, KEYBOARD & RESIZE LISTENERS
+        ========================================================= */
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+
+        // Allow tapping anywhere on the game canvas to shoot at the tapped spot
+        canvasElement.addEventListener('pointerdown', (e) => {
+            if (!systemActive || isPaused) return;
+            fireAt(e.clientX, e.clientY);
+        });
+
+        // Desktop keyboard support (Spacebar to fire center, R to reload)
+        window.addEventListener('keydown', (e) => {
+            if (!systemActive || isPaused) return;
+            if (e.code === 'Space') {
+                e.preventDefault();
+                const viewW = isVRMode ? canvasElement.width / 2 : canvasElement.width;
+                fireAt(viewW / 2, canvasElement.height / 2);
+            } else if (e.key === 'r' || e.key === 'R') {
+                startReload();
+            }
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        window.onload = function () {
+            resizeCanvas();
+            updateAmmoUI();
+            mainLoop();
+        };
+    </script>
+</body>
+</html>
